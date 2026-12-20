@@ -102,6 +102,17 @@ function terminal(){
 async function render(){
  cleanup?.();cleanup=null;if(!state)return
  const hash=location.hash.slice(1);page=Object.hasOwn(pages,hash)?hash:'home'
+ if(state.initial&&!(page==='settings'&&state.local))page='home'
+ let notice=$('#welcome')
+ if(!notice){
+  notice=document.createElement('section');notice.id='welcome'
+  main.before(notice)
+ }
+ notice.hidden=!state.initial
+ if(state.initial)notice.innerHTML=state.local?
+  '当前为首次预览。设置个人密码后即可使用全部功能。　<a class="btn" href="#settings">设置个人密码</a>':
+  '当前为只读预览。请在手机浏览器打开 https://127.0.0.1:8765/ 登录并设置个人密码，然后在电脑重新登录。'
+ document.querySelectorAll('nav a').forEach(a=>a.hidden=state.initial&&a.hash!=='#home'&&!(a.hash==='#settings'&&state.local))
  $('#title').textContent=pages[page];document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page))
  main.innerHTML='正在加载…'
  if(page==='home')await dashboard()
@@ -112,7 +123,7 @@ async function render(){
  if(['desk','services'].includes(page))main.innerHTML='<section><h3>'+(page==='desk'?'选择 GNOME 会话':'主机服务')+'</h3><p>停止桌面会结束会话，请先保存工作。USB SSH 保留为维护通道。</p><div id="services">'+services()+'</div></section>'
  if(page==='settings'){
  main.innerHTML='<section><h3>连接信息</h3><p>'+esc(location.origin)+'　·　开机脚本 '+(state.boot?'已配置':'未配置')+'</p>充电状态　'+esc(state.now?.charge||'Android 未开放读取权限')+'<p></p>TLS SHA-256<p>'+esc(state.tls)+'</p>账号 admin　·　闲置 30 分钟后退出</section><section><h3>修改面板密码</h3><form id="pw" class="row"><input required type="password" name="old" placeholder="当前密码" autocomplete="current-password"><input required type="password" minlength="12" maxlength="64" name="new" placeholder="新密码 12–64 位" autocomplete="new-password"><button class="primary">保存并退出其他会话</button></form></section>'
- $('#pw').onsubmit=run(async()=>{await api('password',Object.fromEntries(new FormData($('#pw'))));$('#pw').reset();toast('密码已更新')})
+ $('#pw').onsubmit=run(async()=>{await api('password',Object.fromEntries(new FormData($('#pw'))));$('#pw').reset();toast('密码已更新');if(state.initial)location.reload()})
  }
 }
 main.onclick=run(async e=>{

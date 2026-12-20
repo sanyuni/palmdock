@@ -1,0 +1,33 @@
+name: Check PalmDock
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check committed scripts and credentials for first login
+        run: |
+          set -eu
+          for f in *.sh mobile/setup.sh start-* stop-panel 20-minipanel mini-* *-session-mini; do
+            git show "HEAD:$f" > "$RUNNER_TEMP/palmdock-check"
+            if grep -q $'\r' "$RUNNER_TEMP/palmdock-check"; then
+              echo "CRLF in $f"; exit 1
+            fi
+            bash -n "$RUNNER_TEMP/palmdock-check"
+          done
+          python3 -m py_compile mobile/*.py
+          node --check mobile/static/app.js
+          node --input-type=module --check < mobile/static/viewer.js
+          python3 - <<'PY'
+          from pathlib import Path
+          import ast
+          code=ast.parse(Path('mobile/server.py').read_text())
+          default=next(n.value.value for n in code.body if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='DEFAULT_PASSWORD')
+          assert len(default)>=12
+          for name in ['install.sh','README.md','mobile/setup.sh']:
+              assert default in Path(name).read_text(),name
+          PY

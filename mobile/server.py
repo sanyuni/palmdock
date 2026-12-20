@@ -19,6 +19,7 @@ hosts={f'{ip}:{PORT}' for ip in (h.LAN,LOCAL,'localhost')}
 sessions={}
 failed=collections.defaultdict(collections.deque)
 sockets=set()
+DEFAULT_PASSWORD='PalmDock2026'
 secret=(h.PRIVATE/'password').read_text().strip()
 if len(secret)<12: raise RuntimeError('Invalid panel credential')
 fingerprint=':'.join(hashlib.sha256(ssl.PEM_cert_to_DER_cert((h.PRIVATE/'server.pem').read_text())).hexdigest()[i:i+2].upper() for i in range(0,64,2))
@@ -51,9 +52,10 @@ class Base(web.RequestHandler):
         if self.request.method=='POST' and (not origin(self.request) or self.request.headers.get('X-Mini')!='1'): raise web.HTTPError(403)
     def write_error(self,status_code,**kw):
         self.finish({'error':{401:'请重新登录',403:'访问被拒绝',404:'文件不存在',429:'尝试次数过多，请等待 5 分钟'}.get(status_code,'请求失败，请检查主机日志')})
-    def auth(self,touch=True):
+    def auth(self,touch=True,preview=False):
         s=authorized(self,touch)
         if not s:raise web.HTTPError(401)
+        if secret==DEFAULT_PASSWORD and not preview:raise web.HTTPError(403)
         return s
 
 class Page(Base):
@@ -97,7 +99,10 @@ class API(Base):
                 self.set_cookie('__Host-mini',sid,path='/',secure=True,httponly=True,samesite='Strict')
                 h.record('登录 '+ip)
                 return self.finish({'ok':True})
-            s=self.auth(op not in ('state','history') and not (op=='work' and data.get('action')=='list'))
+            initial=secret==DEFAULT_PASSWORD
+            s=self.auth(op not in ('state','history') and not (op=='work' and data.get('action')=='list'),
+                        preview=op in ('state','history','logout','touch','password'))
+            if initial and op=='password' and ip!=LOCAL:raise ValueError('请在手机本机完成首次改密')
             if op in ('work','editor'):
                 fn=workloads.manage if op=='work' else workloads.editor
                 return self.finish({'data':await asyncio.to_thread(fn,data)})
@@ -108,11 +113,16 @@ class API(Base):
                 self.clear_cookie('__Host-mini',secure=True,path='/')
                 expire()
                 return self.finish({'ok':True})
-            if op=='state':return self.finish(dict(h.state(),tls=fingerprint))
+            if op=='state':
+                info=dict(h.state(),tls=fingerprint,initial=initial,local=ip==LOCAL)
+                if initial:
+                    info.update(events=[],managed=[],job={'state':'idle','lines':[]},pids={k:bool(v) for k,v in info['pids'].items()})
+                return self.finish(info)
             if op=='history':return self.finish({'data':list(h.history)})
             if op=='touch':return self.finish({'ok':True})
             if op=='password':
                 new=data.get('new')
+                if new==DEFAULT_PASSWORD:raise ValueError('请设置个人密码，不可使用出厂密码')
                 if not isinstance(new,str) or not 12<=len(new)<=64 or new!=new.strip():raise ValueError('新密码长度需为 12 到 64 个字符，首尾不能有空白')
                 q,now=attempts(ip)
                 if not secrets.compare_digest(str(data.get('old','')).encode(),secret.encode()):
@@ -174,7 +184,7 @@ class Stream(websocket.WebSocketHandler):
     def select_subprotocol(self,protocols):return 'binary' if 'binary' in protocols else None
     def check_origin(self,value):return origin(self.request)
     def prepare(self):
-        if not permitted(self.request) or not origin(self.request) or not authorized(self,True):raise web.HTTPError(403)
+        if secret==DEFAULT_PASSWORD or not permitted(self.request) or not origin(self.request) or not authorized(self,True):raise web.HTTPError(403)
     async def open(self,name):
         self.set_nodelay(True)
         self.name=name

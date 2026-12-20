@@ -6,7 +6,7 @@
 
 ## 实测范围
 
-开发机为荣耀 V30 Pro，使用 proot-distro 5.11.0、Ubuntu 24.04、Python 与 Tornado。实机逐步部署并验证过面板、软件安装、文件恢复、两种 GNOME 会话、Nginx、Node.js、Python、进程重启、定时脚本、MariaDB 和 Redis。下面的全新安装脚本由这些步骤整理而来，尚未在另一台空白手机完整跑通。不同设备的后台策略、GPU 和传感器权限会影响结果。
+开发机为荣耀 V30 Pro，使用 proot-distro 5.11.0、Ubuntu 24.04、Python 与 Tornado。实机逐步部署并验证过面板、软件安装、文件恢复、两种 GNOME 会话、Nginx、Node.js、Python、进程重启、定时脚本、MariaDB 和 Redis。另在同机从 Ubuntu 24.04 ARM64 原始镜像创建了独立容器，使用 GitHub 源码、新的面板目录及不同端口，验证基础安装、HTTPS 登录、终端、建站、数据库和 SSH 密钥登录。测试复用了原手机的 Termux、网络和镜像缓存，尚未在另一台全新手机上跑完所有步骤。不同设备的后台策略、GPU 和传感器权限会影响结果。
 
 这是个人开发工具。PRoot 与 Android 共用内核，不能当作强隔离环境。不要在其中运行陌生代码。不要将面板或终端映射到公网。面板账号能操作 Ubuntu root 环境，不能据此获得 Android root 权限。
 
@@ -19,6 +19,7 @@
 
 ```bash
 pkg update
+pkg upgrade
 pkg install -y git
 cd ~
 git clone https://github.com/sanyuni/palmdock.git PalmDock
@@ -26,20 +27,32 @@ cd PalmDock
 bash install.sh 192.168.1.50 192.168.1.60
 ```
 
-若拿到的是安装 ZIP，将它放在手机 Download，先执行 `termux-setup-storage` 并授予权限，再执行 `pkg install unzip` 和 `unzip ~/storage/downloads/PalmDock-Setup.zip -d ~`，进入 ~/PalmDock 运行同一安装命令。不要直接在共享存储执行脚本。
+若 GitHub 克隆失败，可以在网页使用 Code → Download ZIP，把 palmdock-main 解压到 Termux 用户目录后进入该目录。后续示例中的 ~/PalmDock 要换成实际解压路径。
+
+若拿到的是独立安装 ZIP，将它放在手机 Download，先执行 `termux-setup-storage` 并授予权限，再执行 `pkg install unzip` 和 `unzip ~/storage/downloads/PalmDock-Setup.zip -d ~`，进入 ~/PalmDock 运行同一安装命令。不要直接在共享存储执行脚本。
 
 脚本针对全新 Termux 环境，会检查同名 Ubuntu 和面板目录。已有数据时先单独备份，不要删除保护标记来强制安装。依赖通过 Termux、Ubuntu、PyPI 和 npm 下载。Nginx 和两种数据库使用 Ubuntu 软件包解压到 /opt 独立目录，不接管系统服务。网络中断可在原目录用原地址重试。若 apt 提示上次配置未完成，先处理提示再重试。
 
 ## 2　第一次登录
 
-安装结束后在 Termux 查看初始密码和证书指纹，仅在自己的屏幕上操作。
+| 用途 | 地址或凭据 |
+| --- | --- |
+| 首次登录账号 | `admin` |
+| 首次登录默认密码 | `PalmDock2026`（区分大小写，限预览） |
+| 手机本机 | https://127.0.0.1:8765/ |
+| 电脑浏览器 | https://192.168.1.50:8765/ （换成手机实际 Wi-Fi 地址） |
+
+1. 在手机 Termux 核对安装最后的检查结果。检查通过只代表手机在监听，仍需从电脑实际登录。使用下面的命令重新自检和查看证书指纹。
 
 ```bash
-cat ~/mini-host/private/password
+cd ~/PalmDock
+bash doctor.sh
 openssl x509 -in ~/mini-host/private/server.pem -noout -fingerprint -sha256
 ```
 
-手机打开 https://127.0.0.1:8765/ ，电脑打开 https://192.168.1.50:8765/ 并替换地址。遇到自签名证书提示时，核对 SHA-256 指纹一致后再继续。账号为 `admin`。登录后在系统设置修改密码。每台手机均独立生成凭据。证书有效期 365 天。登录闲置 30 分钟过期。
+2. 在手机浏览器打开上表的 **127.0.0.1 本机入口**，核对自签名证书 SHA-256 指纹后登录。电脑也可以先用默认密码查看总览。首次预览不允许操作终端、桌面、应用、文件、备份或修改服务。
+3. 在手机点「设置个人密码」，当前密码填 `PalmDock2026`，新密码 12–64 个字符，首尾不能有空白。保存后其他会话失效。电脑再用新密码登录，左侧应出现全部功能。请在安装后尽快完成此步骤。
+4. 初始密码只为新安装设置一次，不会重置已有凭据。旧版安装或遗忘密码时，可在自己手机的 Termux 私下运行 `cat ~/mini-host/private/password` 查看，切勿录屏、截图或公开。证书有效期 365 天。会话闲置 30 分钟过期。
 
 启动、停止与排查均在 Termux 操作。
 
@@ -73,7 +86,7 @@ bash desktop.sh
 bash desktop.sh gpu
 ```
 
-在面板远程桌面页先启动 CPU 会话。另一个 GPU 会话依赖 VirGL 和驱动支持，能连接桌面不代表所有绘图均由 GPU 完成。卡顿或黑屏时先退回 CPU。TigerVNC 和 noVNC 只在本机监听，通过 HTTPS 面板连接。不要公开 VNC 密码或端口。停止桌面前先保存工作。
+运行 `bash doctor.sh desktop` 可复查桌面关键文件。在面板远程桌面页先启动 CPU 会话。另一个 GPU 会话依赖 VirGL 和驱动支持，能连接桌面不代表所有绘图均由 GPU 完成。卡顿或黑屏时先退回 CPU。TigerVNC 和 noVNC 只在本机监听，通过 HTTPS 面板连接。不要公开 VNC 密码或端口。停止桌面前先保存工作。
 
 ## 5　可选 SSH
 
@@ -92,6 +105,12 @@ bash ssh.sh
 确认公钥指纹后输入 YES。使用脚本输出的 Termux 用户名及主机指纹。USB 通道需要电脑安装 ADB 并授权手机，执行 `adb forward tcp:18022 tcp:8022`，再执行 `ssh -i palmdock_key -p 18022 用户名@127.0.0.1`。Wi-Fi 通道按需在服务管理启动，使用手机 IP 和端口 8023，仅接受密钥，SSH 监听范围独立于面板白名单。进入后执行 `proot-distro login ubuntu`。重启手机后按需重新运行 ~/start-usb。
 
 ## 6　排错和维护
+
+- 看到 [1/5] 时检查地址顺序，第一项必须是手机当前 Wi-Fi 地址，第二项是电脑地址。仅支持家庭私网 IPv4。安装不要求 Root 或解锁引导程序。
+- [2/5] 需要 proot-distro 5 及 Docker Hub 的 Ubuntu 24.04 ARM64 镜像。若网络无法下载镜像，先解决该网络问题。不要在已有容器上强行运行新装脚本。
+- [3/5] 安装软件时保持 Termux 在前台。本机桌面阶段额外下载约 329 MB 软件包，解包和图标配置可能持续较长时间。不要同时运行其他 apt 任务。若 dpkg 明确提示中断，先确认没有正在安装的任务，再执行 `proot-distro login ubuntu -- dpkg --configure -a`，完成后重试中断的脚本。
+- [4/5] 需要访问 PyPI 和 npm。若仅 GitHub 下载 ZIP 成功，仍需要联网获取这些组件。压缩包只包含源码，不能离线安装。
+- [5/5] 如果提示检查失败，先查看具体失败项。修复后重新运行同一安装命令。使用 `bash doctor.sh` 检查证书、首页、Wi-Fi 监听和运行环境。若只见总览，请按首次登录步骤设置个人密码。
 
 - 连接被拒绝先检查手机本机入口，再核对 Wi-Fi、后台权限、电脑源地址和服务状态。其他电脑默认禁止访问。手机或电脑地址改变时优先恢复原 DHCP 租约，地址写入 host.py、server.py、workloads.py 和证书。不要直接放开白名单。
 - 数据库、Nginx 与面板依赖采用独立目录，系统升级不会自动更新这些程序。升级时先备份并单独检查版本和兼容性。
