@@ -1,0 +1,26 @@
+#!/bin/bash
+set -e
+printf '%s' "$DBUS_SESSION_BUS_ADDRESS" > /root/.vnc/gpu.address
+dbus-update-activation-environment --all
+if [ ! -e "$XDG_CONFIG_HOME/defaults-applied" ]; then
+gsettings set org.gnome.desktop.interface font-name 'Ubuntu 11'
+gsettings set org.gnome.desktop.interface monospace-font-name 'Ubuntu Mono 12'
+gsettings set org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 42
+gsettings set org.gnome.desktop.session idle-delay 0
+gsettings set org.gnome.desktop.screensaver lock-enabled false
+gsettings set org.gnome.desktop.interface enable-animations false
+gsettings set org.gnome.desktop.interface gtk-theme Yaru
+gsettings set org.gnome.desktop.interface icon-theme Yaru
+gsettings set org.gnome.shell favorite-apps "['org.gnome.Nautilus.desktop','org.gnome.Terminal.desktop','org.gnome.TextEditor.desktop']"
+gsettings set org.gnome.desktop.background picture-uri 'file:///usr/share/backgrounds/warty-final-ubuntu.png'
+gsettings set org.gnome.desktop.background picture-uri-dark 'file:///usr/share/backgrounds/warty-final-ubuntu.png'
+touch "$XDG_CONFIG_HOME/defaults-applied"
+fi
+mkdir -p "$XDG_CONFIG_HOME/autostart" "$XDG_CONFIG_HOME/gnome-session/sessions"
+for comp in Rfkill UsbProtection; do
+    printf '[Desktop Entry]\nType=Application\nHidden=true\n' > "$XDG_CONFIG_HOME/autostart/org.gnome.SettingsDaemon.$comp.desktop"
+done
+sed 's/org.gnome.SettingsDaemon.Rfkill;//g' /usr/share/gnome-session/sessions/ubuntu.session > "$XDG_CONFIG_HOME/gnome-session/sessions/miniubuntu.session"
+gsettings set org.gnome.shell.extensions.dash-to-dock show-trash false
+gsettings set org.gnome.shell.extensions.dash-to-dock show-mounts false
+exec /usr/libexec/gnome-session-binary --session=miniubuntu --disable-acceleration-check

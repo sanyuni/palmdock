@@ -1,0 +1,45 @@
+#!/bin/bash
+set -eu
+umask 077
+export TZ=Asia/Shanghai
+export DISPLAY=:4 XDG_RUNTIME_DIR=/tmp/mini-gpu-runtime
+export XAUTHORITY=/root/.vnc/gpu.xauth
+export XDG_CONFIG_HOME=/root/.config/mini-gpu
+export XDG_CACHE_HOME=/root/.cache/mini-gpu
+export XDG_DATA_HOME=/root/.local/share/mini-gpu
+export XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share:/usr/share
+export XDG_CONFIG_DIRS=/etc/xdg/xdg-ubuntu:/etc/xdg
+export XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_DESKTOP=ubuntu DESKTOP_SESSION=ubuntu
+export XDG_SESSION_TYPE=x11 GNOME_SHELL_SESSION_MODE=ubuntu GDK_BACKEND=x11
+export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=virpipe LP_NUM_THREADS=3
+export COGL_DRIVER=gl3 COGL_RENDERER=glx MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330
+export LANG=C.UTF-8 NO_AT_BRIDGE=1
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
+test -S /tmp/.virgl_test || { echo "Run ~/start-gpu in Termux first"; exit 1; }
+cd /root/.vnc
+exec 9>gpu.lock
+flock -n 9 || exit 1
+tigervncpasswd -f <mini.secret >gpu.passwd
+touch "$XAUTHORITY"
+xauth add :4 . "$(mcookie)"
+pids=()
+cleanup() {
+    for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+}
+trap cleanup EXIT
+trap 'exit 0' TERM INT HUP
+Xtigervnc :4 -geometry 1280x800 -FrameRate 30 -depth 24 -localhost yes -rfbport 5904 -SecurityTypes VncAuth -PasswordFile /root/.vnc/gpu.passwd -auth "$XAUTHORITY" -nolisten tcp -extension MIT-SHM >gpu-x.log 2>&1 9>&- &
+pids+=($!)
+for i in {1..25}; do
+    kill -0 "${pids[0]}" || exit 1
+    test -S /tmp/.X11-unix/X4 && break
+    sleep 1
+done
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/system-bus
+dbus-daemon --session --address="$DBUS_SYSTEM_BUS_ADDRESS" --nofork --nopidfile >gpu-bus.log 2>&1 9>&- &
+pids+=($!)
+dbus-run-session -- /root/gpu-session-mini >gpu-session.log 2>&1 9>&- &
+pids+=($!)
+websockify --web=/usr/share/novnc 127.0.0.1:6084 127.0.0.1:5904 >gpu-web.log 2>&1 9>&- &
+pids+=($!)
+wait -n

@@ -1,0 +1,3 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Boot entry: starts the management panel. Delete this file to disable.
+"$HOME/start-panel"

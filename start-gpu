@@ -1,0 +1,24 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -eu
+umask 077
+export PREFIX=/data/data/com.termux/files/usr HOME=/data/data/com.termux/files/home
+export PATH=$PREFIX/bin:/system/bin TMPDIR=$PREFIX/tmp
+cd "$HOME"
+sock=$PREFIX/var/lib/proot-distro/containers/ubuntu/rootfs/tmp/.virgl_test
+if [[ -s mini-virgl-service.pid ]]; then
+    pid=$(cat mini-virgl-service.pid)
+    if [[ $pid =~ ^[1-9][0-9]*$ ]] && grep -aq virgl_test_server_android "/proc/$pid/cmdline" 2>/dev/null; then
+        if [[ ${1:-} == stop ]]; then
+            kill "$pid"
+            sleep 1
+            if [[ -S $sock ]]; then unlink "$sock"; fi
+        fi
+        exit 0
+    fi
+fi
+[[ ${1:-} != stop ]] || exit 0
+if [[ -S $sock ]]; then echo "Existing VirGL socket; check current service"; exit 1; fi
+nohup virgl_test_server_android --socket-path "$sock" </dev/null >mini-virgl-service.log 2>&1 &
+echo $! >mini-virgl-service.pid
+sleep 1
+test -S "$sock"

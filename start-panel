@@ -1,0 +1,20 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Start the miniUbuntu management panel. Safe to run again while it is running.
+export PREFIX=/data/data/com.termux/files/usr HOME=/data/data/com.termux/files/home
+export PATH=$PREFIX/bin:/system/bin TMPDIR=$PREFIX/tmp
+umask 077
+cd "$HOME" || exit 1
+pidfile=$HOME/mini-host/private/panel.pid
+running() {
+    local pid
+    pid=$(cat "$pidfile" 2>/dev/null) || return 1
+    [[ $pid =~ ^[1-9][0-9]*$ ]] && grep -aq 'mini-host/server.py' "/proc/$pid/cmdline" 2>/dev/null
+}
+if running; then echo "panel running (pid $(cat "$pidfile"))"; exit 0; fi
+nohup python3 -u "$HOME/mini-host/server.py" >>"$HOME/mini-host/private/panel.log" 2>&1 </dev/null &
+for i in {1..30}; do
+    running && { echo "panel started (pid $(cat "$pidfile"))"; exit 0; }
+    sleep 0.5
+done
+echo 'Panel did not start; see ~/mini-host/private/panel.log' >&2
+exit 1
